@@ -1,0 +1,1 @@
+﻿# Phase 1 Complete`r`n## Database Schema, Enum Values, Crypto Payment Module, Ledger System, Authentication All Implemented`r`n## Files Created: schema.prisma, seed.ts, lib/*.ts, api/*/*.ts`r`n## Setup:`r`nnpm install; npx prisma migrate dev --name init; npx prisma generate; npm run db:seed; npm run dev`r`n

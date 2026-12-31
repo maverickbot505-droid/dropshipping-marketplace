@@ -1,0 +1,808 @@
+﻿generator {
+  provider   = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  schema            = "public"
+}
+
+// ------------------------
+// AUTH & TENANCY
+// ------------------------
+
+enum Role {
+  ADMIN
+  FINANCE_MANAGER
+  MARKETER
+  SUPPLIER
+  CUSTOMER
+}
+
+model User {
+  id              String   @id @default(uuid())
+  email           String   @unique
+  password        String
+  firstName       String?
+  lastName        String?
+  phone           String?
+  role            Role     @default(CUSTOMER)
+  storeId         String?  @unique // null for customers, suppliers, finance, admin
+  store           Store?   @relation("StoreOwner", fields: [storeId], references: [id])
+  
+  isEmailVerified Boolean  @default(false)
+  emailVerified    DateTime?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  cryptoWalletAddress   String?
+  walletApprovalStatus  WalletApprovalStatus @default(PENDING)
+  walletApprovedBy      String?
+  walletApprovedAt      DateTime?
+  
+  withdrawalRequests    WithdrawalRequest[]
+  deposits              DepositRecord[]
+}
+
+enum WalletApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+model UserWalletAddress {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  
+  user        User     @relation("UserPrimaryWallet", fields: [userId], references: [id], onDelete: Cascade)
+  
+  blockchain  BlockchainType 
+  address     String       @unique
+  
+  approvalStatus WalletApprovalStatus @default(PENDING)
+  approvedBy    String?
+  approvedAt    DateTime?
+  rejectedReason String?
+  
+  network      String?
+  isPrimary    Boolean     @default(false)
+  
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  
+  @@index([userId])
+}
+
+enum BlockchainType {
+  BTC
+  ETH
+  USDT_TRC20
+  USDT_ERC20
+  USDT_POLYGON
+  SOLANA
+  LTC
+}
+
+model WithdrawalRequest {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  amount      Decimal  @db.Decimal(12, 4)
+  currency    CurrencyType
+  
+  targetAddress String
+  targetBlockchain BlockchainType
+  
+  status      WithdrawalStatus @default(PENDING)
+  approvedBy  String?
+  approvedAt  DateTime?
+  rejectedReason String?
+  processedAt DateTime?
+  
+  txHash      String?
+  holdPeriodDays Int?
+  notes       String?
+  
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  
+  @@index([userId])
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+  FAILED
+  EXPIRED
+}
+
+enum CurrencyType {
+  USD
+  EUR
+  GBP
+}
+
+model DepositRecord {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  amount      Decimal  @db.Decimal(12, 4)
+  currency    BlockchainType
+  
+  transactionHash String
+  blockchainNetwork String
+  
+  confirmations Int    
+  requiredConfirmations Int
+  
+  status      DepositStatus @default(PENDING)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+}
+
+enum DepositStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  FAILED
+}
+
+model CryptoPayment {
+  id          String   @id @default(uuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id])
+  
+  userId      String 
+  user        User    @relation(fields: [userId], references: [id])
+  
+  amount      Decimal  @db.Decimal(12, 4)
+  currency    BlockchainType
+  
+  transactionHash String
+  blockchainNetwork String
+  
+  status      PaymentStatus @default(PENDING_CONFIRMATION)
+  confirmations Int
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@unique([orderId])
+}
+
+enum PaymentStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  FAILED
+  REVERSED
+}
+
+// ------------------------
+// STORE TENANT MODEL
+// ------------------------
+
+model Store {
+  id              String   @id @default(uuid())
+  slug            String   @unique
+  subdomain       String   @unique
+  
+  customDomain    String?
+  
+  name            String
+  ownerId         String  
+  owner           User     @relation("StoreOwner", fields: [ownerId], references: [id])
+  
+  logo            String?
+  primaryColor    String   @default("#000000")
+  secondaryColor String   @default("#333333")
+  currency        String   @default("USD")
+  country         String   @default("US")
+  
+  status          StoreStatus @default(ACTIVE)
+  isPublic        Boolean  @default(true)
+  
+  seoTitle        String?
+  seoDescription  String?
+  seoKeywords     String?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  storeProducts   StoreProduct[]
+  collections     Collection[]
+  pages           Page[]
+  cartItems       CartItem[]
+  subscriptions   Subscription[]
+  orders          Order[]
+  
+  @@index([slug])
+  @@index([subdomain])
+}
+
+enum StoreStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+}
+
+model StoreTheme {
+  id          String   
+  name        String 
+  config      Json
+  
+  storesAsMarketer Store[] @relation("StoreTheme")
+  
+}
+
+model Page {
+  id          String   
+  storeId     String
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  
+  type        PageType 
+  slug        String
+  
+  content     Json
+  seoTitle    String?
+  seoKeywords String[]?
+  
+  isActive    Boolean  @default(true)
+  
+  @@unique([storeId, type, slug])
+}
+
+enum PageType {
+  HOME
+  ABOUT
+  CONTACT
+  SHIPPING
+  RETURNS
+}
+
+model Collection {
+  id          String   
+  storeId     String
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  
+  name        String
+  slug        String   @unique
+  
+  filters     Json
+  
+  sortOrder   Int      @default(0)
+  
+}
+
+// ------------------------
+// PRODUCT CATALOG
+// ------------------------
+
+model Supplier {
+  id              String   @id @default(uuid())
+  email           String   @unique
+  businessName    String
+  taxId          String?
+  website         String?
+  
+  phone           String?
+  address         String?
+  city            String?
+  state           String?
+  zipCode         String?
+  country         String
+  
+  status          SupplierStatus @default(PENDING)
+  rejectionReason String?
+  approvedBy      String?
+  approvedAt      DateTime?
+  
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  
+  supplierProducts SupplierProduct[]
+}
+
+enum SupplierStatus {
+  PENDING
+  APPROVED
+  SUSPENDED
+  REJECTED
+}
+
+model Category {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  
+  supplierProducts SupplierProduct[]
+  
+}
+
+model SupplierProduct {
+  id                String      @id @default(uuid())
+  sku               String      @unique
+  
+  supplierId        String
+  supplier          Supplier    @relation(fields: [supplierId], references: [id])
+  
+  categoryId        String?
+  category          Category?   @relation(fields: [categoryId], references: [id])
+  
+  title             String
+  description       String?
+  images            String[]
+  
+  costPrice         Decimal     @db.Decimal(10, 2)
+  currency          String      @default("USD")
+  
+  stock             Int         @default(0)
+  lowStockThreshold Int         @default(10)
+  
+  variants          Variant[]
+  
+  weight            Decimal     @db.Decimal(5, 2)?
+  weightUnit        String?     @default("lbs")
+  shippingRegions   String[]
+  flatShippingRate  Decimal?    @db.Decimal(10, 2)?
+  
+  processingTime    Int         @default(1)
+  returnsPolicy     String?
+  
+  isActive          Boolean     @default(true)
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  
+}
+
+model Variant {
+  id              String   @id @default(uuid())
+  supplierProductId String
+  supplierProduct SupplierProduct @relation(fields: [supplierProductId], references: [id])
+  
+  sku             String?
+  properties      Json
+  
+  sellingPrice    Decimal? @db.Decimal(10, 2)?
+  stock           Int      @default(0)
+  
+  isActive        Boolean  @default(true)
+  
+}
+
+model StoreProduct {
+  id                String      @id @default(uuid())
+  supplierProductId String
+  
+  storeId           String
+  store             Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  
+  title             String
+  description       String?
+  images            String[]
+  
+  variants          StoreVariant[]
+  defaultSellingPrice Decimal? @db.Decimal(10, 2)?
+  
+  isActive          Boolean     @default(true)
+  sortOrder         Int         @default(0)
+  
+}
+
+model StoreVariant {
+  id              String   @id @default(uuid())
+  storeProductId  String
+  storeProduct    StoreProduct @relation(fields: [storeProductId], references: [id], onDelete: Cascade)
+  
+  variantId       String?
+  sku             String?
+  properties      Json
+  
+  sellingPrice    Decimal  @db.Decimal(10, 2)
+  stock           Int      @default(0)
+  isActive        Boolean  @default(true)
+  
+}
+
+// ------------------------
+// CART & ORDERS
+// ------------------------
+
+model Cart {
+  id        String   @id @default(uuid())
+  userId    String
+  
+  items     CartItem[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+}
+
+model CartItem {
+  id          String   @id @default(uuid())
+  cartId      String
+  cart        Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  
+  storeProductId String
+  storeProduct StoreProduct @relation(fields: [storeProductId], references: [id], onDelete: Cascade)
+  
+  variantId       String
+  variant         StoreVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  
+  quantity        Int   @default(1)
+  
+}
+
+model Order {
+  id              String           @id @default(uuid())
+  orderId         String           @unique
+  
+  customerId      String
+  customer        User             @relation(fields: [customerId], references: [id])
+  
+  storeId         String
+  store           Store            @relation(fields: [storeId], references: [id])
+  
+  firstName       String?
+  lastName        String?
+  email           String
+  phone           String?
+  notes           String?
+  
+  shippingAddress Json             
+  billingAddress  Json?
+  
+  subtotal        Decimal          @db.Decimal(10, 2)
+  shippingCost    Decimal          @db.Decimal(10, 2)
+  taxAmount       Decimal          @db.Decimal(10, 2)
+  discountAmount  Decimal?         @db.Decimal(10, 2)?
+  total           Decimal          @db.Decimal(10, 2)
+  
+  status          OrderStatus      @default(PENDING_PAYMENT)
+  paidAt          DateTime?
+  
+  disputeReason   String?
+  refundedAmount  Decimal?         @db.Decimal(10, 2)?
+  isRefunded      Boolean          @default(false)
+  
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  AWAITING_SUPPLIER
+  ACCEPTED
+  PACKED
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  REJECTED
+  CANCELLED
+  REFUND_REQUESTED
+  REFUNDED
+  DISPUTED
+}
+
+model SubOrder {
+  id              String           @id @default(uuid())
+  
+  orderId         String
+  order           Order            @relation(fields: [orderId], references: [id])
+  
+  supplierId      String
+  supplier        Supplier         @relation("SubOrderToSupplier", fields: [supplierId], references: [id])
+  
+  storeProductId  String
+  storeProduct    StoreProduct     @relation(fields: [storeProductId], references: [id])
+  
+  variantId       String
+  variant         StoreVariant     @relation(fields: [variantId], references: [id])
+  
+  quantity        Int
+  
+  sellingPrice    Decimal          @db.Decimal(10, 2)
+  costPrice       Decimal          @db.Decimal(10, 2)
+  
+  subtotal        Decimal          @db.Decimal(10, 2)
+  totalAmount     Decimal          @db.Decimal(10, 2)
+  
+  shippingCost    Decimal?         @db.Decimal(10, 2)?
+  
+  status          SubOrderStatus   @default(PENDING_ACCEPTANCE)
+  acceptedAt      DateTime?
+  packedAt        DateTime?
+  shippedAt       DateTime?
+  deliveredAt     DateTime?
+  
+  trackingNumber  String?
+  carrier         String?
+  rejectionReason String?
+  
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  
+}
+
+enum SubOrderStatus {
+  PENDING_ACCEPTANCE
+  ACCEPTED
+  REJECTED
+  PACKING
+  PACKED
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+model Shipment {
+  id          String   @id @default(uuid())
+  subOrderId  String
+  subOrder    SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+  
+  trackingNumber String
+  carrier        String
+  
+  status         ShipmentStatus @default(IN_TRANSIT)
+  
+  shippedAt      DateTime?
+  deliveredAt    DateTime?
+  
+  notes          String?
+  
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+}
+
+enum ShipmentStatus {
+  LABEL_CREATED
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  EXCEPTION
+  RETURNED
+}
+
+// ------------------------
+// LEDGER
+// ------------------------
+
+model LedgerAccount {
+  id              String   @id @default(uuid())
+  name            String
+  storeId         String?
+  accountType     AccountType
+  
+  ledgerEntries   LedgerEntry[]
+  
+  @@unique([storeId, name])
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+model LedgerEntry {
+  id          String   @id @default(uuid())
+  accountId   String
+  account     LedgerAccount @relation(fields: [accountId], references: [id])
+  
+  entryType   EntryType 
+  amount      Decimal  @db.Decimal(12, 2)
+  
+  orderId     String?
+  subOrderId  String?
+  description String
+  
+  createdAt   DateTime @default(now())
+  
+}
+
+enum EntryType {
+  CREDIT
+  DEBIT
+}
+
+// ------------------------
+// SUBSCRIPTIONS & ADS
+// ------------------------
+
+model Subscription {
+  id          String   @id @default(uuid())
+  storeId     String
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  
+  planId      String
+  
+  status      SubscriptionStatus @default(TRIALING)
+  
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  INCOMPLETE
+  INVOICED
+  PAST_DUE
+  CANCELED
+  UNCOLLECTIBLE
+  REVOKED
+  PAUSED
+}
+
+model AdPlan {
+  id          String   
+  name        String
+  
+  monthlyPrice Decimal @db.Decimal(10, 2)
+  
+  maxProducts Int 
+  
+  placementTypes String[]
+  
+  features    Json
+  
+  isActive    Boolean  @default(true)
+  
+}
+
+model AdCampaign {
+  id          String   
+  storeId     String
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  
+  planId      String
+  plan        AdPlan   @relation(fields: [planId], references: [id])
+  
+  status      CampaignStatus @default(DRAFT)
+  
+  categoryIds String[]?
+  startDate   DateTime
+  endDate     DateTime
+  
+  budget      Decimal?   @db.Decimal(10, 2)?
+  dailyCap    Decimal?   @db.Decimal(10, 2)?
+  
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELED
+  REJECTED
+}
+
+model AdPlacement {
+  id          String   
+  adCampaignId String
+  adCampaign  AdCampaign @relation(fields: [adCampaignId], references: [id], onDelete: Cascade)
+  
+  placementType String
+  priority    Int
+  impressions Int      @default(0)
+  clicks       Int      @default(0)
+  
+}
+
+// ------------------------
+// NOTIFICATIONS & AUDIT
+// ------------------------
+
+model Notification {
+  id          String   
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  type        String  
+  subject     String?
+  body        String
+  link        String?
+  
+  read        Boolean  @default(false)
+  readAt      DateTime?
+  
+}
+
+model AuditLog {
+  id          String   
+  action      String  
+  actor       String?
+  targetType  String?
+  targetId    String?
+  
+  before      Json?
+  after       Json?
+  
+}
+
+// ------------------------
+// DISPUTES
+// ------------------------
+
+model Dispute {
+  id          String   
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  status      DisputeStatus @default(OPEN)
+  type        DisputeType
+  
+  reason      String
+  description String?
+  
+  decision    String?
+  decidedBy   String?
+  decidedAt   DateTime?
+  
+}
+
+enum DisputeStatus {
+  OPEN
+  REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum DisputeType {
+  CHARGEBACK
+  REFUND_REQUEST
+  FRAUD
+}
+
+// ------------------------
+// CRYPTO PAYOUTS
+// ------------------------
+
+model CryptoPayoutRequest {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  amountCrypto Decimal  @db.Decimal(12, 8)
+  blockchain   BlockchainType
+  
+  targetAddress String 
+  
+  status      PayoutStatus @default(PENDING_APPROVAL)
+  approvedBy  String?
+  approvedAt  DateTime?
+  
+  txHash      String?
+  processedAt DateTime?
+  
+  fee         Decimal  @db.Decimal(12, 8)?
+  
+}
+
+enum PayoutStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  COMPLETED
+  FAILED
+}
+

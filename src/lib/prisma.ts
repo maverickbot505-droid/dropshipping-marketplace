@@ -1,0 +1,1 @@
+﻿import { PrismaClient } from "@prisma/client"`r`n`r`nconst globalForPrisma = globalThis as unknown as { prisma: PrismaClient }`r`n`r`nexport const prisma = globalForPrisma.prisma || new PrismaClient()`r`n`r`nif (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma
