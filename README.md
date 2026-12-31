@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 ﻿# Marketing Ads Scope Platform
 
 ## Overview
@@ -117,3 +118,8 @@ marketing-ads-scope/
 ## License
 
 MIT
+=======
+# dropshipping-marketplace
+A drop shipping marketplace that implements web3 workflow.
+#Multi-tenant dropshipping marketplace with crypto payments
+>>>>>>> 7d6ab8beaf8d3c870fa42dc9b59216e23ed6a936
